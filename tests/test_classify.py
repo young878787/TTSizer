@@ -6,7 +6,6 @@ import pytest
 from ttsizer.core.export_classify import DEFAULT_RULES, classify, merge_rules
 
 RULES = merge_rules(None)
-BASE_RMS = -20.0
 
 
 def rec(**kw):
@@ -27,8 +26,8 @@ def rec(**kw):
     return r
 
 
-def cat(r, baseline=BASE_RMS):
-    c, t, _ = classify(r, RULES, baseline)
+def cat(r):
+    c, t, _ = classify(r, RULES)
     return f"{c}/{t}" if t else c
 
 
@@ -66,14 +65,12 @@ def test_screaming_clipping():
     assert cat(rec(acoustic={"clipping_ratio": 0.0049, "rms_db": -20.0})) != "screaming"
 
 
-@pytest.mark.parametrize("label", ["angry", "fearful", "surprised"])
-def test_screaming_emotion_needs_prob_and_loudness(label):
-    loud = {"clipping_ratio": 0.0, "rms_db": BASE_RMS + 6.0}
-    quiet = {"clipping_ratio": 0.0, "rms_db": BASE_RMS + 5.99}
-    assert cat(rec(emotion=emo(label, **{label: 0.70}), acoustic=loud)) == "screaming"
-    assert cat(rec(emotion=emo(label, **{label: 0.6999}), acoustic=loud)) != "screaming"
-    assert cat(rec(emotion=emo(label, **{label: 0.90}), acoustic=quiet)) != "screaming"
-    assert cat(rec(emotion=emo(label, **{label: 0.90}), acoustic=loud), baseline=None) != "screaming"
+@pytest.mark.parametrize("label", ["angry", "fearful", "surprised", "happy", "neutral"])
+def test_emotion_not_used(label):
+    """r2：情緒與音量不影響分類（激動情緒＋高 RMS 不再判 screaming，neutral 分數不影響分級）。"""
+    loud = {"clipping_ratio": 0.0, "rms_db": 0.0}
+    assert cat(rec(emotion=emo(label, **{label: 1.0}), acoustic=loud)) == "neutral/T1"
+    assert cat(t2(emotion=emo(label, **{label: 1.0}), acoustic=loud)) == "neutral/T2"
 
 
 def test_priority_singing_over_screaming():
@@ -101,7 +98,7 @@ def test_neutral_gate_spk():
     ({"text": "ははははははははははは", "cps": 5.0, "text_len": 11, "max_repeat": 10}, "asr_garbled"),
 ])
 def test_asr_problems_rejected(asr, reason):
-    assert classify(rec(asr=asr), RULES, BASE_RMS) == ("rejected", None, reason)
+    assert classify(rec(asr=asr), RULES) == ("rejected", None, reason)
 
 
 def test_asr_garbled_boundaries_not_rejected():
@@ -112,8 +109,6 @@ def test_asr_garbled_boundaries_not_rejected():
 @pytest.mark.parametrize("override, expected", [
     ({"speaker": {"cos_sim": 0.75}}, "neutral/T1"),
     ({"speaker": {"cos_sim": 0.7499}}, "neutral/T2"),
-    ({"emotion": emo("neutral", neutral=0.70)}, "neutral/T1"),
-    ({"emotion": emo("neutral", neutral=0.6999)}, "neutral/T2"),
     ({"audio_events__laughter": 0.0999}, "neutral/T1"),
     ({"audio_events__laughter": 0.10}, "neutral/T2"),
     ({"audio_events__singing": 0.0499}, "neutral/T1"),
@@ -134,7 +129,7 @@ def test_t1_boundaries(override, expected):
 
 # --- T2 邊界：從一筆 T2 出發，每項落在 T2 外 → 降為 T3 ---
 def t2(**kw):
-    base = {"speaker": {"cos_sim": 0.72}, "emotion": emo("neutral", neutral=0.40, happy=0.30)}
+    base = {"speaker": {"cos_sim": 0.72}}
     base.update(kw)
     return rec(**base)
 
@@ -143,8 +138,6 @@ def t2(**kw):
     ({}, "neutral/T2"),
     ({"speaker": {"cos_sim": 0.70}}, "neutral/T2"),
     ({"speaker": {"cos_sim": 0.6999}}, "neutral/T3"),
-    ({"emotion": emo("neutral", neutral=0.40, happy=0.25)}, "neutral/T2"),
-    ({"emotion": emo("neutral", neutral=0.40, happy=0.2499)}, "neutral/T3"),
     ({"audio_events__laughter": 0.2499}, "neutral/T2"),
     ({"audio_events__laughter": 0.25}, "neutral/T3"),
     ({"audio_events__singing": 0.0999}, "neutral/T2"),
@@ -164,7 +157,7 @@ def test_t2_boundaries(override, expected):
 
 def test_merge_rules_overrides_nested_only():
     r = merge_rules({"T1": {"spk_min": 0.8}, "rules_version": "r2"})
-    assert r["T1"]["spk_min"] == 0.8 and r["T1"]["emo_neutral"] == DEFAULT_RULES["T1"]["emo_neutral"]
+    assert r["T1"]["spk_min"] == 0.8 and r["T1"]["ced_laughter"] == DEFAULT_RULES["T1"]["ced_laughter"]
     assert r["rules_version"] == "r2"
     assert DEFAULT_RULES["T1"]["spk_min"] == 0.75  # 不改到預設值
     assert copy.deepcopy(r) == r

@@ -50,20 +50,17 @@ export:
 
 # 分類門檻（計畫 §1.5 初始值，依實測校正後只需重跑 export_classify）
 classify:
-  rules_version: "r1"
+  rules_version: "r2" # r2：拿掉 emotion2vec+ 條件（2026-12-10 實測此主播幾乎沒有 neutral 輸出）
   spk_min: 0.50
   singing: { ced_singing: 0.25, ced_music: 0.35 }
   screaming:
     ced_screaming: 0.20
     ced_shout: 0.25
     clipping_ratio: 0.005
-    emo_labels: ["angry", "fearful", "surprised"]
-    emo_prob: 0.70
-    emo_rms_over_baseline_db: 6.0 # 「伴隨高 RMS」：比基準聲紋 RMS 中位數高出的 dB
   neutral: { ced_speech: 0.60, spk_min: 0.65 }
-  T1: { spk_min: 0.75, emo_neutral: 0.70, ced_laughter: 0.10, ced_singing: 0.05, ced_screaming: 0.05,
+  T1: { spk_min: 0.75, ced_laughter: 0.10, ced_singing: 0.05, ced_screaming: 0.05,
         clipping_ratio: 0.0, cps_min: 2.5, cps_max: 9.0, max_repeat: 4 }
-  T2: { spk_min: 0.70, emo_neutral_happy: 0.65, ced_laughter: 0.25, ced_singing: 0.10, ced_screaming: 0.10,
+  T2: { spk_min: 0.70, ced_laughter: 0.25, ced_singing: 0.10, ced_screaming: 0.10,
         clipping_ratio: 0.001, cps_min: 2.0, cps_max: 10.0 }
   garbled: { cps_max: 20.0, max_repeat: 10 } # ASR 亂碼：CPS 超過或重複次數達到即歸 rejected
 

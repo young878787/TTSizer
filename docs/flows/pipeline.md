@@ -67,7 +67,7 @@ flowchart TD
 
 ## D. 分類規則（S6）
 
-階段：純函式（`export_classify.classify`），門檻來自 `config.yaml` 的 `classify:`（`export_classify.DEFAULT_RULES`）。
+階段：純函式（`export_classify.classify`），門檻來自 `config.yaml` 的 `classify:`（`export_classify.DEFAULT_RULES`）。r2 起不使用 emotion2vec+ 分數（仍計算並寫入總表）。
 
 ```mermaid
 flowchart TD
@@ -75,7 +75,7 @@ flowchart TD
     Spk -- "否" --> RejSpk["❌ rejected：spk_low"]
     Spk -- "是" --> Sing{"ced_singing 或 ced_music 達標？"}
     Sing -- "是" --> Singing["✅ singing"]
-    Sing -- "否" --> Scream{"尖叫／大叫／爆音／激動情緒＋高 RMS？"}
+    Sing -- "否" --> Scream{"ced_screaming／ced_shout／爆音達標？"}
     Scream -- "是" --> Screaming["✅ screaming"]
     Scream -- "否" --> Gate{"ced_speech 與 neutral.spk_min 達標？"}
     Gate -- "否" --> RejGate["❌ rejected"]

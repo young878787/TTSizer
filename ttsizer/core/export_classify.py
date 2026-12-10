@@ -30,15 +30,14 @@ MANIFESTS = {"neutral/T1": "neutral_T1", "neutral/T2": "neutral_T2", "neutral/T3
              "screaming": "screaming", "singing": "singing"}
 
 DEFAULT_RULES: Dict[str, Any] = {
-    "rules_version": "r1",
+    "rules_version": "r2",
     "spk_min": 0.50,
     "singing": {"ced_singing": 0.25, "ced_music": 0.35},
-    "screaming": {"ced_screaming": 0.20, "ced_shout": 0.25, "clipping_ratio": 0.005,
-                  "emo_labels": ["angry", "fearful", "surprised"], "emo_prob": 0.70, "emo_rms_over_baseline_db": 6.0},
+    "screaming": {"ced_screaming": 0.20, "ced_shout": 0.25, "clipping_ratio": 0.005},
     "neutral": {"ced_speech": 0.60, "spk_min": 0.65},
-    "T1": {"spk_min": 0.75, "emo_neutral": 0.70, "ced_laughter": 0.10, "ced_singing": 0.05, "ced_screaming": 0.05,
+    "T1": {"spk_min": 0.75, "ced_laughter": 0.10, "ced_singing": 0.05, "ced_screaming": 0.05,
            "clipping_ratio": 0.0, "cps_min": 2.5, "cps_max": 9.0, "max_repeat": 4},
-    "T2": {"spk_min": 0.70, "emo_neutral_happy": 0.65, "ced_laughter": 0.25, "ced_singing": 0.10, "ced_screaming": 0.10,
+    "T2": {"spk_min": 0.70, "ced_laughter": 0.25, "ced_singing": 0.10, "ced_screaming": 0.10,
            "clipping_ratio": 0.001, "cps_min": 2.0, "cps_max": 10.0},
     "garbled": {"cps_max": 20.0, "max_repeat": 10},
 }
@@ -64,11 +63,13 @@ def asr_problem(asr: Optional[Dict[str, Any]], g: Dict[str, Any]) -> Optional[st
     return None
 
 
-def classify(rec: Dict[str, Any], rules: Dict[str, Any], rms_baseline_db: Optional[float]) -> Tuple[str, Optional[str], str]:
-    """回傳（category, tier, reason）。優先順序：singing > screaming > neutral(T1>T2>T3) > rejected。"""
+def classify(rec: Dict[str, Any], rules: Dict[str, Any]) -> Tuple[str, Optional[str], str]:
+    """回傳（category, tier, reason）。優先順序：singing > screaming > neutral(T1>T2>T3) > rejected。
+
+    r2 起不使用 emotion2vec+：此主播的輸出幾乎只有 surprised／happy，neutral 罕見，當條件只會造成誤判。
+    """
     sim = rec["speaker"]["cos_sim"]
     ev = rec["audio_events"]
-    emo = rec["emotion"]["scores"]
     clip = rec["acoustic"]["clipping_ratio"]
     asr = rec.get("asr")
     if sim < rules["spk_min"]:
@@ -79,10 +80,7 @@ def classify(rec: Dict[str, Any], rules: Dict[str, Any], rms_baseline_db: Option
         return "singing", None, "singing"
 
     sc = rules["screaming"]
-    top = rec["emotion"]["top_label"]
-    loud = rms_baseline_db is not None and rec["acoustic"]["rms_db"] >= rms_baseline_db + sc["emo_rms_over_baseline_db"]
-    if (ev["screaming"] >= sc["ced_screaming"] or ev["shout"] >= sc["ced_shout"] or clip >= sc["clipping_ratio"]
-            or (top in sc["emo_labels"] and emo.get(top, 0.0) >= sc["emo_prob"] and loud)):
+    if ev["screaming"] >= sc["ced_screaming"] or ev["shout"] >= sc["ced_shout"] or clip >= sc["clipping_ratio"]:
         return "screaming", None, "screaming"
 
     n = rules["neutral"]
@@ -95,12 +93,11 @@ def classify(rec: Dict[str, Any], rules: Dict[str, Any], rms_baseline_db: Option
         return "rejected", None, problem
 
     t1, t2 = rules["T1"], rules["T2"]
-    if (sim >= t1["spk_min"] and emo.get("neutral", 0.0) >= t1["emo_neutral"] and ev["laughter"] < t1["ced_laughter"]
+    if (sim >= t1["spk_min"] and ev["laughter"] < t1["ced_laughter"]
             and ev["singing"] < t1["ced_singing"] and ev["screaming"] < t1["ced_screaming"] and clip <= t1["clipping_ratio"]
             and t1["cps_min"] <= asr["cps"] <= t1["cps_max"] and asr["max_repeat"] < t1["max_repeat"]):
         return "neutral", "T1", "T1"
-    if (sim >= t2["spk_min"] and emo.get("neutral", 0.0) + emo.get("happy", 0.0) >= t2["emo_neutral_happy"]
-            and ev["laughter"] < t2["ced_laughter"] and ev["singing"] < t2["ced_singing"]
+    if (sim >= t2["spk_min"] and ev["laughter"] < t2["ced_laughter"] and ev["singing"] < t2["ced_singing"]
             and ev["screaming"] < t2["ced_screaming"] and clip < t2["clipping_ratio"]
             and t2["cps_min"] <= asr["cps"] <= t2["cps_max"]):
         return "neutral", "T2", "T2"
@@ -248,7 +245,7 @@ def run(cfg: Dict[str, Any], paths: Paths, vods: List[Dict[str, Any]]) -> float:
         cache.run(STAGE, vod_id, key, [paths.clip(vod_id, s["clip_id"]) for s in segments], work)
         vod_records = build_records(paths, vod, centroid, meta.get("version", "unknown"), sample_rate)
         for r in vod_records:
-            cat, tier, reason = classify(r, rules, meta.get("rms_db_median"))
+            cat, tier, reason = classify(r, rules)
             r["classification"] = {"category": cat, "tier": tier, "rules_version": rules["rules_version"], "reason": reason}
         records.extend(vod_records)
         total += sum(s["duration"] for s in segments)
