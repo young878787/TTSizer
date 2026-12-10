@@ -1,0 +1,8 @@
+# ast-grep 規則。在 repo 根目錄執行，版本鎖定：
+#   uvx --from ast-grep-cli@0.51.2 ast-grep test    # rule-tests/ 的合規／違規案例
+#   uvx --from ast-grep-cli@0.51.2 ast-grep scan    # 掃描整個 repo
+# rules/ 內的通用規則來自個人工具箱的初始部署，之後由本專案自行維護。
+ruleDirs:
+  - rules
+testConfigs:
+  - testDir: rule-tests

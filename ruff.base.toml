@@ -1,0 +1,14 @@
+# 通用 Ruff 設定：只開抓 bug 的規則，不開格式化與純風格規則，避免大量純格式 diff（project-governance §6.3）。
+# 唯一來源：個人工具箱 global/lint/ruff.toml。
+#   個人專案：由 scripts/sync-lint.sh 同步成 repo 根目錄的 ruff.base.toml（勿直接改），專案 ruff.toml 以 extend 繼承，只寫自己的排除與例外。
+#   團隊專案：由工具箱 scripts/lint.sh 以 --config 帶入。
+# 版本鎖定：uvx ruff@0.17.5。放寬設定（select／ignore）等同改決策。
+required-version = "==0.17.5"
+target-version = "py312"
+force-exclude = true
+
+[lint]
+select = ["F", "E4", "E7", "E9", "B"]
+ignore = [
+    "B905",   # zip() 補 strict= 會讓長度不一時改成拋錯，等於改行為
+]

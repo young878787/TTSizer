@@ -1,0 +1,13 @@
+id: httpx-client-needs-timeout
+valid:
+  - |
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        pass
+  - |
+    client = httpx.Client(base_url=url, timeout=30)
+invalid:
+  - |
+    async with httpx.AsyncClient() as client:
+        pass
+  - |
+    client = httpx.Client(base_url=url)

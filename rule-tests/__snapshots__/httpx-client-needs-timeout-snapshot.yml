@@ -1,0 +1,22 @@
+id: httpx-client-needs-timeout
+snapshots:
+  "async with httpx.AsyncClient() as client:\n    pass\n":
+    labels:
+    - source: httpx.AsyncClient()
+      style: primary
+      start: 11
+      end: 30
+    - source: httpx.AsyncClient
+      style: secondary
+      start: 11
+      end: 28
+  "client = httpx.Client(base_url=url)\n":
+    labels:
+    - source: httpx.Client(base_url=url)
+      style: primary
+      start: 9
+      end: 35
+    - source: httpx.Client
+      style: secondary
+      start: 9
+      end: 21

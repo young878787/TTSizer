@@ -1,0 +1,20 @@
+id: no-environ-write
+language: python
+severity: error
+message: 程式不得寫入環境變數（全局規則，project-governance §6.4）
+note: |
+  為什麼：寫入程序環境會讓實際設定與 .env 不一致，也會互相影響同一程序內的其他模組。
+  正確做法：設定只放 .env，由專案的設定模組讀取；測試用 monkeypatch.setenv。
+files:
+  - "**/*.py"
+ignores:
+  - "**/tests/**"
+  - "**/test/**"
+rule:
+  any:
+    - pattern: os.environ[$K] = $V
+    - pattern: os.environ.update($$$)
+    - pattern: os.environ.setdefault($$$)
+    - pattern: os.environ.pop($$$)
+    - pattern: os.putenv($$$)
+    - pattern: del os.environ[$K]

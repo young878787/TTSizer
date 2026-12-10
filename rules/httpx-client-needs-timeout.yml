@@ -1,0 +1,24 @@
+id: httpx-client-needs-timeout
+language: python
+severity: error
+message: 建立 httpx client 必須明寫 timeout=（全局規則，project-governance §6.4）
+note: |
+  為什麼：網路請求的逾時是設計預算，不能依賴套件預設值。
+  正確做法：httpx.AsyncClient(timeout=...)／httpx.Client(timeout=...)，逾時以既有錯誤處理回報。
+files:
+  - "**/*.py"
+ignores:
+  - "**/tests/**"
+  - "**/test/**"
+rule:
+  kind: call
+  all:
+    - has:
+        field: function
+        regex: ^httpx\.(AsyncClient|Client)$
+    - not:
+        has:
+          field: arguments
+          has:
+            kind: keyword_argument
+            has: { field: name, regex: ^timeout$ }

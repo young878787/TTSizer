@@ -1,0 +1,11 @@
+id: subprocess-needs-timeout
+valid:
+  - |
+    done = subprocess.run(cmd, capture_output=True, check=True, timeout=60)
+  - |
+    proc = subprocess.Popen(cmd, stdout=log)
+invalid:
+  - |
+    done = subprocess.run(["ffmpeg", "-i", path], capture_output=True, check=True)
+  - |
+    out = subprocess.check_output(["ffprobe", path])

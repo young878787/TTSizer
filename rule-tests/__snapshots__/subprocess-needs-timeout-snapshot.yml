@@ -1,0 +1,22 @@
+id: subprocess-needs-timeout
+snapshots:
+  "done = subprocess.run([\"ffmpeg\", \"-i\", path], capture_output=True, check=True)\n":
+    labels:
+    - source: subprocess.run(["ffmpeg", "-i", path], capture_output=True, check=True)
+      style: primary
+      start: 7
+      end: 78
+    - source: subprocess.run
+      style: secondary
+      start: 7
+      end: 21
+  "out = subprocess.check_output([\"ffprobe\", path])\n":
+    labels:
+    - source: subprocess.check_output(["ffprobe", path])
+      style: primary
+      start: 6
+      end: 48
+    - source: subprocess.check_output
+      style: secondary
+      start: 6
+      end: 29

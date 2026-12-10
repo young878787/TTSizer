@@ -1,0 +1,19 @@
+id: no-environ-write
+valid:
+  - |
+    value = os.environ.get("AI_MODEL")
+  - |
+    monkeypatch.setenv("AI_MODEL", "x")
+invalid:
+  - |
+    os.environ["AI_MODEL"] = "x"
+  - |
+    os.environ.update({"AI_MODEL": "x"})
+  - |
+    os.environ.setdefault("AI_MODEL", "x")
+  - |
+    os.environ.pop("AI_MODEL")
+  - |
+    os.putenv("AI_MODEL", "x")
+  - |
+    del os.environ["AI_MODEL"]

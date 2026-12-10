@@ -1,0 +1,38 @@
+id: no-environ-write
+snapshots:
+  "del os.environ[\"AI_MODEL\"]\n":
+    labels:
+    - source: del os.environ["AI_MODEL"]
+      style: primary
+      start: 0
+      end: 26
+  "os.environ.pop(\"AI_MODEL\")\n":
+    labels:
+    - source: os.environ.pop("AI_MODEL")
+      style: primary
+      start: 0
+      end: 26
+  "os.environ.setdefault(\"AI_MODEL\", \"x\")\n":
+    labels:
+    - source: os.environ.setdefault("AI_MODEL", "x")
+      style: primary
+      start: 0
+      end: 38
+  "os.environ.update({\"AI_MODEL\": \"x\"})\n":
+    labels:
+    - source: "os.environ.update({\"AI_MODEL\": \"x\"})"
+      style: primary
+      start: 0
+      end: 36
+  "os.environ[\"AI_MODEL\"] = \"x\"\n":
+    labels:
+    - source: os.environ["AI_MODEL"] = "x"
+      style: primary
+      start: 0
+      end: 28
+  "os.putenv(\"AI_MODEL\", \"x\")\n":
+    labels:
+    - source: os.putenv("AI_MODEL", "x")
+      style: primary
+      start: 0
+      end: 26

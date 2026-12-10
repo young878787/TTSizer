@@ -1,0 +1,26 @@
+id: subprocess-needs-timeout
+language: python
+severity: error
+message: 外部指令一律設逾時（全局規則，project-governance §6.4）
+note: |
+  為什麼：子程序卡住會擋住呼叫端，且不會自己結束。
+  正確做法：帶 timeout= 並處理 subprocess.TimeoutExpired；只想限定部分目錄時，在專案 rules/ 寫同 id 的規則覆蓋。
+files:
+  - "**/*.py"
+ignores:
+  - "**/tests/**"
+  - "**/test/**"
+  # fork 既有程式碼豁免：改到該檔時再補 timeout 並移除
+  - "ttsizer/core/audio_extract.py"
+rule:
+  kind: call
+  all:
+    - has:
+        field: function
+        regex: ^subprocess\.(run|call|check_call|check_output)$
+    - not:
+        has:
+          field: arguments
+          has:
+            kind: keyword_argument
+            has: { field: name, regex: ^timeout$ }
