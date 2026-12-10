@@ -318,6 +318,7 @@ S6 自動從各類隨機抽 20 句產生抽聽清單（含 `clip_id`、分數、
 - neutral.spk_min 0.65 → 0.68：v014 雙人聲 2 句（0.666、0.674）落在 T3；0.65–0.68 共 44 句，37 句來自 v014（pyannote 把多人併成 SPEAKER_10）。
 - T1.cps_max 9.0 → 9.5：v008_000014（9.29）、v008_000220（9.14）使用者判為 T1。
 - r3 分布：T1 294、T2 80、T3 32、screaming 1、singing 1、rejected 718。
+- r4（使用者決定）：T1.cps_max 9.5 → 9.7。
 - 未處理（現有特徵分不開）：T1 內的吸氣聲、小爆音、CED 沒抓到的笑聲（sigh、peak_db、laughter 在對錯兩組重疊）；T1／T2 的細分屬主觀判斷，樣本少不調。
 
 **P6 調優**（`scripts/bench.py`，報告 `output/reports/bench/summary.md`）：
