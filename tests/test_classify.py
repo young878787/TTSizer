@@ -82,13 +82,13 @@ def test_priority_screaming_over_neutral():
 
 
 def test_neutral_gate_speech():
-    assert cat(rec(audio_events__speech=0.5999)) == "rejected"
-    assert cat(rec(audio_events__speech=0.60)) == "neutral/T1"
+    assert cat(rec(audio_events__speech=0.3799)) == "rejected"
+    assert cat(rec(audio_events__speech=0.38)) == "neutral/T1"
 
 
 def test_neutral_gate_spk():
-    assert cat(rec(speaker={"cos_sim": 0.6499})) == "rejected"
-    assert cat(rec(speaker={"cos_sim": 0.65})) == "neutral/T3"
+    assert cat(rec(speaker={"cos_sim": 0.6799})) == "rejected"
+    assert cat(rec(speaker={"cos_sim": 0.68})) == "neutral/T3"
 
 
 @pytest.mark.parametrize("asr, reason", [
@@ -118,8 +118,8 @@ def test_asr_garbled_boundaries_not_rejected():
     ({"acoustic": {"clipping_ratio": 0.0001, "rms_db": -20.0}}, "neutral/T2"),
     ({"asr": {"text": "x", "cps": 2.5, "text_len": 5, "max_repeat": 1}}, "neutral/T1"),
     ({"asr": {"text": "x", "cps": 2.4999, "text_len": 5, "max_repeat": 1}}, "neutral/T2"),
-    ({"asr": {"text": "x", "cps": 9.0, "text_len": 5, "max_repeat": 1}}, "neutral/T1"),
-    ({"asr": {"text": "x", "cps": 9.0001, "text_len": 5, "max_repeat": 1}}, "neutral/T2"),
+    ({"asr": {"text": "x", "cps": 9.5, "text_len": 5, "max_repeat": 1}}, "neutral/T1"),
+    ({"asr": {"text": "x", "cps": 9.5001, "text_len": 5, "max_repeat": 1}}, "neutral/T2"),
     ({"asr": {"text": "x", "cps": 5.0, "text_len": 5, "max_repeat": 3}}, "neutral/T1"),
     ({"asr": {"text": "x", "cps": 5.0, "text_len": 5, "max_repeat": 4}}, "neutral/T2"),
 ])

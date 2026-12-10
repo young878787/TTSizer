@@ -313,6 +313,13 @@ S6 自動從各類隨機抽 20 句產生抽聽清單（含 `clip_id`、分數、
 - 聲紋 < 0.50 的尖叫／唱歌不收（CED screaming ≥ 0.2 的 9 句中 8 句因聲紋 0.18–0.37 歸 rejected），使用者確認維持。
 - 唱歌偵測在這兩場幾乎無樣本（singing ≥ 0.25 為 0 句），待全量後驗證。
 
+**分類規則 r3**（依 81 句人工試聽，使用者授權微調）：
+- neutral.ced_speech 0.60 → 0.38：v008 被 speech_low 拒絕的清楚語音 6 句（spk 0.76–0.84、CED speech 0.40–0.59），使用者判為應收 T1／T2；吸氣聲 v008_000175（0.36）仍拒絕。
+- neutral.spk_min 0.65 → 0.68：v014 雙人聲 2 句（0.666、0.674）落在 T3；0.65–0.68 共 44 句，37 句來自 v014（pyannote 把多人併成 SPEAKER_10）。
+- T1.cps_max 9.0 → 9.5：v008_000014（9.29）、v008_000220（9.14）使用者判為 T1。
+- r3 分布：T1 294、T2 80、T3 32、screaming 1、singing 1、rejected 718。
+- 未處理（現有特徵分不開）：T1 內的吸氣聲、小爆音、CED 沒抓到的笑聲（sigh、peak_db、laughter 在對錯兩組重疊）；T1／T2 的細分屬主觀判斷，樣本少不調。
+
 **P6 調優**（`scripts/bench.py`，報告 `output/reports/bench/summary.md`）：
 - 寫回：standardize_workers 8、score_batch_size 16、prefetch_factor 4、num_workers 2（S4 各組差異 ≤ 2%，屬雜訊等級）。
 - ort_provider 維持 cuda（cpu 快 25%、分類 2／1126 改變，使用者選擇不混用後端）。

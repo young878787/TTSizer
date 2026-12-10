@@ -30,13 +30,13 @@ MANIFESTS = {"neutral/T1": "neutral_T1", "neutral/T2": "neutral_T2", "neutral/T3
              "screaming": "screaming", "singing": "singing"}
 
 DEFAULT_RULES: Dict[str, Any] = {
-    "rules_version": "r2",
+    "rules_version": "r3",
     "spk_min": 0.50,
     "singing": {"ced_singing": 0.25, "ced_music": 0.35},
     "screaming": {"ced_screaming": 0.20, "ced_shout": 0.25, "clipping_ratio": 0.005},
-    "neutral": {"ced_speech": 0.60, "spk_min": 0.65},
+    "neutral": {"ced_speech": 0.38, "spk_min": 0.68},
     "T1": {"spk_min": 0.75, "ced_laughter": 0.10, "ced_singing": 0.05, "ced_screaming": 0.05,
-           "clipping_ratio": 0.0, "cps_min": 2.5, "cps_max": 9.0, "max_repeat": 4},
+           "clipping_ratio": 0.0, "cps_min": 2.5, "cps_max": 9.5, "max_repeat": 4},
     "T2": {"spk_min": 0.70, "ced_laughter": 0.25, "ced_singing": 0.10, "ced_screaming": 0.10,
            "clipping_ratio": 0.001, "cps_min": 2.0, "cps_max": 10.0},
     "garbled": {"cps_max": 20.0, "max_repeat": 10},
