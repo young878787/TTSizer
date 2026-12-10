@@ -12,7 +12,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 import yaml
 
-from ttsizer.core import standardize
+from ttsizer.core import diarize, segment, standardize
 from ttsizer.core.register import active_vods, register
 from ttsizer.utils.bench import StageBench
 from ttsizer.utils.cache import read_jsonl
@@ -49,6 +49,8 @@ class PipelineOrchestrator:
         # register 另外處理（產生 VOD 清單），其餘階段都是 runner(cfg, paths, vods) -> 處理的音訊秒數
         self.runners: Dict[str, StageRunner] = {
             "standardize": standardize.run,
+            "diarize": diarize.run,
+            "segment": segment.run,
         }
 
     def _active_stages(self) -> List[str]:

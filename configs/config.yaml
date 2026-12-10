@@ -21,6 +21,15 @@ performance:
 standardize:
   sample_rate: 16000
 
+diarize: {}                       # Pyannote 3.1 參數沿用 AI_models/pyannote/config.yaml
+
+segment:
+  min_sec: 1.5                    # 片段長度下限（秒）
+  max_sec: 15.0                   # 片段長度上限（秒），更長的語音段平均切開
+  vad_threshold: 0.5              # Silero-VAD 語音機率門檻
+  min_silence_ms: 300             # 短於此的停頓不切開
+  speech_pad_ms: 30               # 語音段前後補白
+
 # Logging configuration
 logging_config:
   log_level: "INFO"
