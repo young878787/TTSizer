@@ -21,6 +21,8 @@ performance:
   num_workers: 2                  # S4 DataLoader worker 數
   prefetch_factor: 2              # S4 DataLoader 每個 worker 預取的 batch 數
   ort_provider: "cuda"            # CAM++／CED 的 ONNX Runtime 後端：cuda | cpu
+  asr_batch_size: 4               # S5 Qwen3-ASR 每批片段數
+  asr_length_bucketing: false     # S5 依長度排序後分批
 
 standardize:
   sample_rate: 16000
@@ -36,6 +38,10 @@ segment:
 
 score:
   clip_threshold: 0.999           # |樣本| 達此值視為爆音（原始取樣率計算 clipping_ratio）
+
+asr:
+  spk_sim_min: 0.50               # 只轉錄聲紋相似度達此值的片段
+  max_new_tokens: 256
 
 # Logging configuration
 logging_config:
