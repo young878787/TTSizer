@@ -73,28 +73,30 @@ def server(tmp_path):
     srv.server_close()
 
 
-def urlopen(req):
-    """本機環境實測新連線約 3–10% 被重置（裸 http.server 也一樣），重試以免測試受網路干擾。"""
+def fetch(req):
+    """回傳（status, body, headers），4xx 也照常回傳。
+
+    本機環境實測新連線約 3–10% 被重置（裸 http.server 也一樣），連線與讀取都重試，以免測試受網路干擾。
+    """
     for k in range(5):
         try:
-            return urllib.request.urlopen(req, timeout=5)
-        except ConnectionResetError:
-            if k == 4:
+            try:
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    return r.status, r.read(), r.headers
+            except urllib.error.HTTPError as e:
+                return e.code, e.read(), e.headers
+        except (ConnectionResetError, urllib.error.URLError) as e:
+            if k == 4 or not isinstance(getattr(e, "reason", e), ConnectionResetError):
                 raise
 
 
 def get(url):
-    with urlopen(url) as r:
-        return r.status, r.read()
+    return fetch(url)[:2]
 
 
 def post(url, obj):
-    req = urllib.request.Request(url, json.dumps(obj).encode(), {"Content-Type": "application/json"})
-    try:
-        with urlopen(req) as r:
-            return r.status, json.loads(r.read())
-    except urllib.error.HTTPError as e:
-        return e.code, json.loads(e.read())
+    status, body, _ = fetch(urllib.request.Request(url, json.dumps(obj).encode(), {"Content-Type": "application/json"}))
+    return status, json.loads(body)
 
 
 def test_http_endpoints(server):
@@ -105,12 +107,8 @@ def test_http_endpoints(server):
     clips = json.loads(get(base + "/api/clips?category=neutral/T1&n=3&seed=2")[1])
     assert len(clips) == 3 and clips[0]["text"] == "テスト"
     assert get(base + "/audio/v001_000000") == (200, b"RIFFfake")
-    with pytest.raises(urllib.error.HTTPError) as e:
-        get(base + "/audio/v001_000001")  # 總表有、切片檔不存在
-    assert e.value.code == 404
-    with pytest.raises(urllib.error.HTTPError) as e:
-        get(base + "/audio/..%2F..%2Fsecret")  # 只認總表內的 clip_id
-    assert e.value.code == 404
+    assert get(base + "/audio/v001_000001")[0] == 404  # 總表有、切片檔不存在
+    assert get(base + "/audio/..%2F..%2Fsecret")[0] == 404  # 只認總表內的 clip_id
 
 
 def test_http_review_roundtrip(server):
@@ -140,14 +138,10 @@ def test_parse_range(header, expected):
 
 def test_http_audio_range(server):
     base, _ = server
-    req = urllib.request.Request(base + "/audio/v001_000000", headers={"Range": "bytes=2-5"})
-    with urlopen(req) as r:
-        assert r.status == 206 and r.read() == b"FFfa"
-        assert r.headers["Content-Range"] == "bytes 2-5/8" and r.headers["Accept-Ranges"] == "bytes"
-    req = urllib.request.Request(base + "/audio/v001_000000", headers={"Range": "bytes=50-"})
-    with pytest.raises(urllib.error.HTTPError) as e:
-        urlopen(req)
-    assert e.value.code == 416
+    status, body, headers = fetch(urllib.request.Request(base + "/audio/v001_000000", headers={"Range": "bytes=2-5"}))
+    assert status == 206 and body == b"FFfa"
+    assert headers["Content-Range"] == "bytes 2-5/8" and headers["Accept-Ranges"] == "bytes"
+    assert fetch(urllib.request.Request(base + "/audio/v001_000000", headers={"Range": "bytes=50-"}))[0] == 416
 
 
 def test_stale_reviews_ignored_after_rule_change(tmp_path):
@@ -163,3 +157,19 @@ def test_stale_reviews_ignored_after_rule_change(tmp_path):
     state = ui.State(paths)
     assert set(state.reviews) == {"v001_000001"}
     assert ui.summarize(state.records, state.reviews)["neutral/T1"] == {"total": 10, "ok": 1, "bad": 0}
+
+
+def test_http_reset_archives_reviews(server):
+    base, paths = server
+    review = paths.reports_dir / "listening" / "review.jsonl"
+    assert post(base + "/api/reset", {})[1] == {"archived": None}  # 還沒有標記
+    post(base + "/api/review", {"clip_id": "v001_000000", "verdict": "bad", "note": "x"})
+    status, body = post(base + "/api/reset", {})
+    archived = review.with_name(body["archived"])
+    assert status == 200 and not review.exists() and archived.exists()
+    assert json.loads(archived.read_text(encoding="utf-8").splitlines()[-1])["note"] == "x"  # 舊標記保留
+    assert json.loads(get(base + "/api/meta")[1])["stats"]["neutral/T1"]["bad"] == 0
+    clips = json.loads(get(base + "/api/clips?category=neutral/T1&n=100&unreviewed=1")[1])
+    assert len(clips) == 10  # 重置後全部可重抽
+    assert post(base + "/api/review", {"clip_id": "v001_000001", "verdict": "ok"})[0] == 200  # 重置後可繼續標記
+    assert review.exists()

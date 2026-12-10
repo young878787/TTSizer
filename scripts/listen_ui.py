@@ -5,7 +5,7 @@
       → 瀏覽器開 http://127.0.0.1:8765/（只綁本機）
 資料來源：output/metadata/master_metadata.jsonl（啟動時讀入；S6 重跑後重開即可）。
 標記追加到 output/reports/listening/review.jsonl，同一片段以最後一筆為準；verdict 為 null 表示清除；
-分類規則改版後類別已變的舊標記不列入統計（視為未標記）。
+分類規則改版後類別已變的舊標記不列入統計（視為未標記）。「全部重置」把 review.jsonl 封存成 review_<時間>.jsonl。
 只用標準函式庫。
 """
 import argparse
@@ -125,6 +125,20 @@ class State:
                 self.reviews[clip_id] = entry
         return entry
 
+    def reset(self) -> Optional[str]:
+        """全部重置：review.jsonl 改名封存成 review_<時間>.jsonl（不刪除），回傳封存檔名；沒有標記回 None。"""
+        with self.lock:
+            self.reviews.clear()
+            if not self.review_path.exists():
+                return None
+            archived = self.review_path.with_name(f"review_{time.strftime('%Y%m%d_%H%M%S')}.jsonl")
+            n = 1
+            while archived.exists():
+                archived = self.review_path.with_name(f"review_{time.strftime('%Y%m%d_%H%M%S')}_{n}.jsonl")
+                n += 1
+            self.review_path.rename(archived)
+            return archived.name
+
 
 def make_handler(state: State):
     class Handler(BaseHTTPRequestHandler):
@@ -188,10 +202,14 @@ def make_handler(state: State):
                               "Content-Range": f"bytes {start}-{end}/{len(data)}"})
 
         def do_POST(self):
-            if urlparse(self.path).path != "/api/review":
+            raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))  # keep-alive：先讀完本文
+            path = urlparse(self.path).path
+            if path == "/api/reset":
+                return self.send_json({"archived": state.reset()})
+            if path != "/api/review":
                 return self.send_json({"error": "not found"}, 404)
             try:
-                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+                body = json.loads(raw or b"{}")
             except json.JSONDecodeError:
                 return self.send_json({"error": "JSON 格式錯誤"}, 400)
             clip_id, verdict, note = body.get("clip_id"), body.get("verdict"), str(body.get("note") or "")
@@ -237,6 +255,7 @@ button.ok.on{background:var(--ok);color:#fff}button.bad.on{background:var(--bad)
   <label><input id="unrev" type="checkbox" checked> 只抽未標記</label>
   <label><input id="auto" type="checkbox" checked> 標記後自動播下一句</label>
   <button id="go">重新抽樣</button>
+  <button id="reset">全部重置</button>
   <span class="muted">快捷鍵：Space 播放／暫停、1 ✓、2 ✗、↑↓ 切換</span>
 </div>
 <table id="stats"></table>
@@ -342,6 +361,12 @@ document.addEventListener("keydown", e => {
   }
 });
 $("#go").onclick = load;
+$("#reset").onclick = async () => {
+  if (!confirm("清除全部標記並重新抽樣？\n舊標記會封存成 review_<時間>.jsonl，不會刪除。")) return;
+  const res = await (await api("/api/reset", {method: "POST"})).json();
+  if (res.archived) alert("已封存：" + res.archived);
+  load();
+};
 meta().then(load);
 </script></body></html>
 """
