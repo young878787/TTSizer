@@ -10,8 +10,6 @@ files:
 ignores:
   - "**/tests/**"
   - "**/test/**"
-  # fork 既有程式碼豁免：改到該檔時再補 timeout 並移除
-  - "ttsizer/core/audio_extract.py"
 rule:
   kind: call
   all:

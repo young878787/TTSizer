@@ -33,10 +33,13 @@ def setup_root_logger(
     log_dir.mkdir(parents=True, exist_ok=True)
     log_file_path = log_dir / log_file_name
     
-    file_handler = logging.FileHandler(log_file_path, mode='a')
+    file_handler = logging.FileHandler(log_file_path, mode='a', encoding='utf-8')
     file_handler.setFormatter(formatter)
     root_logger.addHandler(file_handler)
     
+    # Windows 主控台預設編碼可能無法顯示日文檔名，改成替換字元而不是丟例外
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
     console_handler = logging.StreamHandler(sys.stdout)
     console_handler.setFormatter(formatter)
     root_logger.addHandler(console_handler)
@@ -81,7 +84,7 @@ def initialize_logging(config_file_path_str: str = "configs/config.yaml"):
     config_data = None
     if not error_logging_setup_done: # Only proceed if config file existed
         try:
-            with open(config_file_path, 'r') as f:
+            with open(config_file_path, 'r', encoding='utf-8') as f:
                 config_data = yaml.safe_load(f)
         except Exception as e:
             final_log_file_name = "ttsizer_config_error.log"
