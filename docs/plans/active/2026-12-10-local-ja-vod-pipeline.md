@@ -319,6 +319,8 @@ S6 自動從各類隨機抽 20 句產生抽聽清單（含 `clip_id`、分數、
 - T1.cps_max 9.0 → 9.5：v008_000014（9.29）、v008_000220（9.14）使用者判為 T1。
 - r3 分布：T1 294、T2 80、T3 32、screaming 1、singing 1、rejected 718。
 - r4（使用者決定）：T1.cps_max 9.5 → 9.7。
+- r5（依 r4 第二輪 107 句試聽）：spk_min 0.50 → 0.55，v014_000667（spk 0.501、CED screaming 0.38）尖叫者不是主播。第二輪錯誤率：T1 1／32、T2 2／13、T3 1／2、rejected 3／59。
+- 未處理：v014（多人連動）雙人聲與主播單人句的 spk（0.59–0.74）、peak_db 都重疊，門檻分不開；待 H2 跨場次基準聲紋後重評。T1 中間夾笑聲（CED laughter 0.002）同樣抓不到。
 - 未處理（現有特徵分不開）：T1 內的吸氣聲、小爆音、CED 沒抓到的笑聲（sigh、peak_db、laughter 在對錯兩組重疊）；T1／T2 的細分屬主觀判斷，樣本少不調。
 
 **P6 調優**（`scripts/bench.py`，報告 `output/reports/bench/summary.md`）：

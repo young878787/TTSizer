@@ -30,8 +30,8 @@ MANIFESTS = {"neutral/T1": "neutral_T1", "neutral/T2": "neutral_T2", "neutral/T3
              "screaming": "screaming", "singing": "singing"}
 
 DEFAULT_RULES: Dict[str, Any] = {
-    "rules_version": "r4",
-    "spk_min": 0.50,
+    "rules_version": "r5",
+    "spk_min": 0.55,
     "singing": {"ced_singing": 0.25, "ced_music": 0.35},
     "screaming": {"ced_screaming": 0.20, "ced_shout": 0.25, "clipping_ratio": 0.005},
     "neutral": {"ced_speech": 0.38, "spk_min": 0.68},

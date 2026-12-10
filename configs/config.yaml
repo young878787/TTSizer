@@ -51,8 +51,8 @@ export:
 
 # 分類門檻（計畫 §1.5 初始值，依實測校正後只需重跑 export_classify）
 classify:
-  rules_version: "r4" # r2：拿掉 emotion2vec+ 條件；r3：依 81 句人工試聽調 neutral 門檻與 T1 CPS；r4：T1 CPS 上限 9.7（2026-12-10）
-  spk_min: 0.50
+  rules_version: "r5" # r2：拿掉 emotion2vec+ 條件；r3：依 81 句人工試聽調 neutral 門檻與 T1 CPS；r4：T1 CPS 上限 9.7；r5：spk_min 0.55（2026-12-10）
+  spk_min: 0.55 # r5：只影響 singing／screaming（neutral 另需 0.68）；v014 0.50 的尖叫是別人
   singing: { ced_singing: 0.25, ced_music: 0.35 }
   screaming:
     ced_screaming: 0.20

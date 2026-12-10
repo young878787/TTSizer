@@ -41,10 +41,10 @@ def test_base_is_t1():
     assert cat(rec()) == "neutral/T1"
 
 
-@pytest.mark.parametrize("below, above", [(0.4999, 0.50)])
+@pytest.mark.parametrize("below, above", [(0.5499, 0.55)])
 def test_spk_min(below, above):
     assert cat(rec(speaker={"cos_sim": below})) == "rejected"
-    # 0.50 進入範圍：唱歌片段可以成立
+    # 0.55 進入範圍：唱歌片段可以成立
     assert cat(rec(speaker={"cos_sim": above}, audio_events__singing=0.9)) == "singing"
 
 
