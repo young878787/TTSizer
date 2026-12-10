@@ -14,14 +14,15 @@ pipeline_control:
   vod_ids: null                   # 例：["v008", "v014"]（只處理這些場次），null 表示全部
 
 # 效能參數：程式內不寫死，調優（第二期）只改這裡
+# 2026-12-10 P6 實測（v008＋v014）：output/reports/bench/summary.md；asr_batch_size 8 由使用者決定（轉錄與 4 有 8% 不同）
 performance:
-  standardize_workers: 4          # S1 同時執行的 ffmpeg 程序數
+  standardize_workers: 8          # S1 同時執行的 ffmpeg 程序數
   ffmpeg_timeout_sec: 1800        # 單一 ffmpeg 子程序逾時
-  score_batch_size: 8             # S4 每個 batch 的片段數
+  score_batch_size: 16            # S4 每個 batch 的片段數
   num_workers: 2                  # S4 DataLoader worker 數
-  prefetch_factor: 2              # S4 DataLoader 每個 worker 預取的 batch 數
+  prefetch_factor: 4              # S4 DataLoader 每個 worker 預取的 batch 數
   ort_provider: "cuda"            # CAM++／CED 的 ONNX Runtime 後端：cuda | cpu
-  asr_batch_size: 4               # S5 Qwen3-ASR 每批片段數
+  asr_batch_size: 8               # S5 Qwen3-ASR 每批片段數
   asr_length_bucketing: false     # S5 依長度排序後分批
 
 standardize:

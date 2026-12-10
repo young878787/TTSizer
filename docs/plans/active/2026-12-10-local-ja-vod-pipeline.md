@@ -302,4 +302,21 @@ S6 自動從各類隨機抽 20 句產生抽聽清單（含 `clip_id`、分數、
 
 ## 5. 實作結果
 
-尚未開始實作。
+（2026-12-10，第一期＋P6；R10 全量尚未執行）
+
+**第一期**：P1–P5 完成，V1–V7、R1–R8b 通過。實測重點（v008＋v014）：
+- R4：v008 375 段、v014 751 段；重疊 ∩ 片段＝0；長度 1.5–14.94 秒。v008 因 <1.5 秒丟棄只保留約 56% 語音時間。
+- R5：VRAM 峰值（smi，含桌面約 4 GB）6–7 GB；R6 換基準聲紋只重算 cos_sim、不 import torch；R7 742 句 0 空白 0 亂碼；R8 hardlink nlink＝2、重跑冪等；R8b 兩次乾淨重跑位元相同，總計約 1022–1063 秒（asr 約 500、score 約 260、diarize 約 201）。
+- emotion2vec+ 對此主播幾乎不輸出 neutral（v008 emo_neutral ≥ 0.7 為 0／375，v014 為 5／751）。
+
+**分類規則 r2**（使用者決定）：拿掉全部 emotion2vec+ 條件（T1／T2 的情緒門檻、screaming 的「激動情緒＋高 RMS」）。依據：r1 的 20 句 screaming 中 19 句只靠情緒條件成立，CED screaming 皆 < 0.02，文字為一般激動聊天。r2 分布：T1 243、T2 69、T3 73、screaming 1、singing 1、rejected 739。neutral 內 CED 最大值 screaming 0.068、shout 0.002、singing 0.033、laughter 0.015。
+- 聲紋 < 0.50 的尖叫／唱歌不收（CED screaming ≥ 0.2 的 9 句中 8 句因聲紋 0.18–0.37 歸 rejected），使用者確認維持。
+- 唱歌偵測在這兩場幾乎無樣本（singing ≥ 0.25 為 0 句），待全量後驗證。
+
+**P6 調優**（`scripts/bench.py`，報告 `output/reports/bench/summary.md`）：
+- 寫回：standardize_workers 8、score_batch_size 16、prefetch_factor 4、num_workers 2（S4 各組差異 ≤ 2%，屬雜訊等級）。
+- ort_provider 維持 cuda（cpu 快 25%、分類 2／1126 改變，使用者選擇不混用後端）。
+- asr_batch_size 改 8（使用者決定）：ASR 快 1.4 倍，轉錄與 batch 4 有 8% 不同（未達 ≥ 98% 門檻）；32 快 2.6 倍但 12% 不同、VRAM 15.3 GB。批次不進快取鍵，v008／v014 保留 batch 4 的轉錄。
+- asr_length_bucketing 維持 false（轉錄 13% 不同）。
+
+**試聽抽查**：`scripts/listen_ui.py`（H1 用），標記存 `output/reports/listening/review.jsonl`。
