@@ -1,0 +1,38 @@
+[project]
+name = "ttsizer"
+version = "0.2.0"
+description = "Local Japanese VOD voice cleaning and classification pipeline"
+readme = "README.md"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "torch==2.8.0",
+    "torchaudio==2.8.0",
+    "onnxruntime-gpu>=1.26,<1.27",  # 1.27 起預設建置改為 CUDA 13；torch cu128 提供 CUDA 12.8 DLL
+    "pyannote.audio==3.4.0",
+    "funasr",
+    "silero-vad",
+    "qwen-asr",
+    "soundfile",
+    "numpy",
+    "pyyaml",
+    "huggingface-hub",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.uv]
+package = false
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu128" }
+torchaudio = { index = "pytorch-cu128" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
