@@ -1,134 +1,88 @@
-# TTSizer 🎙️✨
-### Transform Raw Audio/Video into Production-Ready TTS Datasets
+# TTSizer（本機日文直播語音清洗與分類管線）
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
-[![Python Version](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/downloads/)
 
-**Watch the TTSizer Demo & See It In Action:**
-<a href="https://youtu.be/POwMVTwsZDQ?si=rxNy7grLyROhdIEd" target="_blank">
-  <img src="https://img.youtube.com/vi/POwMVTwsZDQ/maxresdefault.jpg" alt="TTSizer Demo Video" style="width:100%; max-width:960px; height:auto; display:block; margin-left:auto; margin-right:auto;">
-</a>
-<em>(The demo above showcases the <a href="https://huggingface.co/datasets/taresh18/AnimeVox" target="_blank">AnimeVox Character TTS Corpus</a>, a dataset created using TTSizer.)</em>
+以 [taresh18/TTSizer](https://github.com/taresh18/TTSizer) 為骨架，改成**全本機**處理日文直播錄音（已分離人聲的 `*_(Vocals).wav`）：
+切除多人重疊音、以聲紋鎖定單一主播、評分並歸檔成 `neutral`（T1–T3）／`screaming`／`singing`／`rejected`。
+中間結果與模型原始輸出（含聲紋 embedding）都會快取，調門檻、換基準聲紋、重新分類都不需重跑 GPU。
 
-## 🎯 What It Does
-
-TTSizer automates the tedious process of creating high-quality Text-To-Speech datasets from raw media. Input a video or audio file, and get back perfectly aligned audio-text pairs for each speaker.
-
-## ✨ Key Features
-
-🎯 **End-to-End Automation**: From raw media files to cleaned, TTS-ready datasets   
-🗣️ **Advanced Multi-Speaker Diarization**: Handles complex audio with multiple speakers  
-🤖 **State-of-the-Art Models** - MelBandRoformer, Gemini, CTC-Aligner, Wespeaker       
-🧐 **Quality Control**: Automatic outlier detection and flagging  
-⚙️ **Fully Configurable**: Control every aspect via `config.yaml` 
-
-## 📊 Pipeline Flow
+## 流程
 
 ```mermaid
-graph LR
-    A[🎬 Raw Media] --> B[🎤 Extract Audio]
-    B --> C[🔇 Vocal Separation]  
-    C --> D[🔊 Normalize Volume]
-    D --> E[✍️ Speaker Diarization]
-    E --> F[⏱️ Forced Alignment]
-    F --> G[🧐 Outlier Detection]
-    G --> H[🚩 ASR Validation]
-    H --> I[✅ TTS Dataset]
+flowchart TD
+    Register["S0 register<br/>登記 vod_id"] --> Standardize["S1 standardize<br/>16 kHz mono"]
+    Standardize --> Diarize["S2 diarize<br/>Pyannote 3.1"]
+    Diarize --> Segment["S3 segment<br/>Silero-VAD，切除重疊，1.5–15 秒"]
+    Segment --> Score["S4 score<br/>CAM++／CED／emotion2vec+"]
+    Score --> Centroid["S4a 基準聲紋<br/>scripts/build_centroid.py（一次）"]
+    Centroid --> Asr["S5 asr<br/>Qwen3-ASR-1.7B-JA"]
+    Asr --> Export["S6 export_classify<br/>切片、分類、清單、hardlink、報告"]
 ```
 
-## 🏃 Quick Start
+## 需求
 
-### 1. Clone & Install
+- Windows 10/11、NVIDIA GPU（開發環境：RTX 5060 Ti 16 GB，CUDA 12.8 build 的 PyTorch）
+- [`uv`](https://docs.astral.sh/uv/)、`ffmpeg`（在 PATH 中）
+- Hugging Face 帳號：pyannote 是 gated 模型，需先在模型頁同意條款，並 `huggingface-cli login` 或在 `.env` 寫 `HF_TOKEN`
+
+## 安裝
+
 ```bash
-git clone https://github.com/taresh18/TTSizer.git
-cd TTSizer
-pip install -r requirements.txt
+uv sync                                         # 建 .venv（Python 3.11，torch cu128）
+uv run python scripts/download_models.py        # 權重下載到 AI_models/（約 6.5 GB）
 ```
 
-### 2. Setup Models & API Key
-- Download pre-trained models (see [Setup Guide](#setup--installation))
-- Add `GEMINI_API_KEY` to `.env` file in the project root:
+## 設定
+
+編輯 `configs/config.yaml`：
+
+- `paths.input_dir`：輸入資料夾（唯讀，只掃頂層 `*.wav`）
+- `pipeline_control`：`start_stage`／`end_stage`／`run_only_stage`、`vod_ids`（只處理指定場次）
+- `performance`：batch、worker 數、ORT 後端等效能參數
+- `classify`：分類門檻（改完只需重跑 `export_classify`）
+
+## 執行
+
 ```bash
-GEMINI_API_KEY="YOUR_API_KEY_HERE"
+# 1. S0–S4（第一次需跑到 score）
+uv run python -m ttsizer.main --config configs/config.yaml    # 先把 end_stage 設成 "score"
+
+# 2. 建立基準聲紋（只需一次）
+uv run python scripts/build_centroid.py candidates --vod v008 --n 60
+#    試聽 output/reports/centroid/candidates/，在 selection.tsv 第一欄填 x 勾選 20–30 句
+uv run python scripts/build_centroid.py build --version c1
+
+# 3. S5–S6
+uv run python -m ttsizer.main --config configs/config.yaml    # start_stage: "asr"
 ```
 
-### 3. Configure
-Edit `configs/config.yaml`:
-```yaml
-project_setup:
-  video_input_base_dir: "/path/to/your/videos"
-  output_base_dir: "/path/to/output"
-  target_speaker_labels: ["Speaker1", "Speaker2"]
-```
+## 目錄
 
-### 4. Run TTSizer!
+| 目錄 | 內容 |
+|---|---|
+| `AI_models/` | 模型權重 |
+| `cache/` | 中間產物（16 kHz 音檔、RTTM、片段索引、各模型分數、完成標記）；可整個刪掉重建 |
+| `output/clips/` | 唯一一份實體切片（44.1 kHz mono PCM_16） |
+| `output/metadata/` | `master_metadata.jsonl`、基準聲紋 |
+| `output/manifests/` | 各類清單（`audio_path\|text`） |
+| `output/categorized/` | 分類資料夾（hardlink，每次重建） |
+| `output/reports/` | 統計、抽聽清單、各階段量測（`bench/`） |
+
+## 開發
+
 ```bash
-python -m ttsizer.main
+uv run pytest                                   # 離線測試，不需 GPU
+bash D:/Rushia_on/scripts/lint.sh TTSizer       # lint 全套
+uv run python scripts/bench.py                  # 第二期參數調優
 ```
 
-## 🛠️ Setup & Installation
+## 授權與出處
 
-<details>
-<summary>Click to expand detailed setup instructions</summary>
+Apache License 2.0，見 [LICENSE](LICENSE)。管線骨架來自 [taresh18/TTSizer](https://github.com/taresh18/TTSizer)。
 
-### Prerequisites
-- Python 3.9+
-- CUDA enabled GPU (>4GB VRAM)
-- FFmpeg (Must be installed and accessible in your system's PATH)
-- Google Gemini API key
-
-### Manual Model Downloads
-1. **Vocal Extraction**: Download `kimmel_unwa_ft2_bleedless.ckpt` from [HuggingFace](https://huggingface.co/pcunwa/Kim-Mel-Band-Roformer-FT)
-2. **Speaker Embeddings**: Download from [wespeaker-voxceleb-resnet293-LM](https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet293-LM)
-
-Update model paths in `config.yaml`.
-
-</details>
-
-## ⚙️ Advanced Configuration
-
-<details>
-<summary>Click for pipeline control and other advanced options</summary>
-
-### Selective Stage Execution
-You can control which parts of the pipeline run, useful for debugging or reprocessing:
-
-```yaml
-pipeline_control:
-  run_only_stage: "ctc_align"      # Run specific stage only
-  start_stage: "llm_diarize"       # Start from specific stage  
-  end_stage: "outlier_detect"      # Stop at specific stage
-```
-
-</details>
-
-## 🏗️ Project Structure
-
-The project is organized as follows:
-
-```
-TTSizer/
-├── configs/
-│   └── config.yaml                 # Pipeline & model configurations
-├── ttsizer/
-│   ├── __init__.py
-│   ├── main.py                     # Main script to run the pipeline
-│   │── core/                       # Core components of the pipeline
-│   ├── models/                     # Vocal removal models
-│   └── utils/                      # Utility programs
-├── .env                            # For API keys
-├── README.md                       # This file
-├── requirements.txt                # Python package dependencies
-└── weights/                        # For storing downloaded model weights (gitignored)
-```
-
-## 📜 License
-
-This project is released under the Apache License 2.0. See the [LICENSE](LICENSE) file for details.
-
-## 📚 References
-
-*   **Vocals Extraction** [pcunwa/Kim-Mel-Band-Roformer-FT](https://huggingface.co/pcunwa/Kim-Mel-Band-Roformer-FT) by Unwa
-*   **Forced Alignment:** [ctc-forced-aligner](https://github.com/MahmoudAshraf97/ctc-forced-aligner) by MahmoudAshraf97
-*   **ASR:** [NVIDIA NeMo Parakeet](https://docs.nvidia.com/nemo-framework/user-guide/latest/nemotoolkit/asr/models.html#fast-conformer)
-*   **Speaker Embeddings:** [Wespeaker/wespeaker-voxceleb-resnet293-LM](https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet293-LM) from Wespeaker
+使用的模型：[pyannote/speaker-diarization-3.1](https://huggingface.co/pyannote/speaker-diarization-3.1)、
+[Silero VAD](https://github.com/snakers4/silero-vad)、
+[3D-Speaker CAM++](https://www.modelscope.cn/models/iic/speech_campplus_sv_zh_en_16k-common_advanced)（ONNX 取自 [sherpa-onnx](https://huggingface.co/csukuangfj/speaker-embedding-models)）、
+[CED-Base](https://huggingface.co/mispeech/ced-base)、
+[emotion2vec+ large](https://huggingface.co/emotion2vec/emotion2vec_plus_large)、
+[neosophie/Qwen3-ASR-1.7B-JA](https://huggingface.co/neosophie/Qwen3-ASR-1.7B-JA)。
