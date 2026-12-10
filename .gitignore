@@ -11,3 +11,5 @@ venv/
 AI_models/
 cache/
 output/
+cache_bench/
+output_bench/
