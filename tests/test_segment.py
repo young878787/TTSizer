@@ -19,7 +19,7 @@ def overlap_in_output(segs, turns):
     [
         ("head", [(0.0, 10.0, A), (0.0, 2.0, B)]),
         ("tail", [(0.0, 10.0, A), (8.0, 12.0, B)]),
-        ("middle", [(0.0, 10.0, A), (4.0, 5.0, B)]),
+        ("middle", [(0.0, 10.0, A), (4.0, 6.0, B)]),  # 重疊 2 秒：沒扣除時會留在輸出（不會被長度下限掩蓋）
         ("whole", [(0.0, 10.0, A), (0.0, 10.0, B)]),
     ],
 )
@@ -27,13 +27,13 @@ def test_overlap_removed(name, turns):
     segs = make_segments([(0.0, 10.0)], turns, 1.5, 15.0)
     assert overlap_regions(turns), "測試資料必須真的有重疊"
     assert overlap_in_output(segs, turns) == pytest.approx(0.0, abs=1e-6)
-    expected_sec = {"head": 8.0, "tail": 8.0, "middle": 9.0, "whole": 0.0}[name]
+    expected_sec = {"head": 8.0, "tail": 8.0, "middle": 8.0, "whole": 0.0}[name]
     assert sum(s["duration"] for s in segs) == pytest.approx(expected_sec, abs=0.01)
 
 
 def test_overlap_middle_splits_into_two():
-    segs = make_segments([(0.0, 10.0)], [(0.0, 10.0, A), (4.0, 5.0, B)], 1.5, 15.0)
-    assert [(s["start"], s["end"]) for s in segs] == [(0.0, 4.0), (5.0, 10.0)]
+    segs = make_segments([(0.0, 10.0)], [(0.0, 10.0, A), (4.0, 6.0, B)], 1.5, 15.0)
+    assert [(s["start"], s["end"]) for s in segs] == [(0.0, 4.0), (6.0, 10.0)]
 
 
 def test_speaker_change_splits_and_gaps_merge():

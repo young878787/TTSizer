@@ -12,7 +12,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 import yaml
 
-from ttsizer.core import asr_ja, diarize, score, segment, standardize
+from ttsizer.core import asr_ja, diarize, export_classify, score, segment, standardize
 from ttsizer.core.register import active_vods, register
 from ttsizer.utils.bench import StageBench
 from ttsizer.utils.cache import read_jsonl
@@ -53,6 +53,7 @@ class PipelineOrchestrator:
             "segment": segment.run,
             "score": score.run,
             "asr": asr_ja.run,
+            "export_classify": export_classify.run,
         }
 
     def _active_stages(self) -> List[str]:
