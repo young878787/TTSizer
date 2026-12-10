@@ -17,6 +17,10 @@ pipeline_control:
 performance:
   standardize_workers: 4          # S1 同時執行的 ffmpeg 程序數
   ffmpeg_timeout_sec: 1800        # 單一 ffmpeg 子程序逾時
+  score_batch_size: 8             # S4 每個 batch 的片段數
+  num_workers: 2                  # S4 DataLoader worker 數
+  prefetch_factor: 2              # S4 DataLoader 每個 worker 預取的 batch 數
+  ort_provider: "cuda"            # CAM++／CED 的 ONNX Runtime 後端：cuda | cpu
 
 standardize:
   sample_rate: 16000
@@ -29,6 +33,9 @@ segment:
   vad_threshold: 0.5              # Silero-VAD 語音機率門檻
   min_silence_ms: 300             # 短於此的停頓不切開
   speech_pad_ms: 30               # 語音段前後補白
+
+score:
+  clip_threshold: 0.999           # |樣本| 達此值視為爆音（原始取樣率計算 clipping_ratio）
 
 # Logging configuration
 logging_config:
