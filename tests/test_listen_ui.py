@@ -73,15 +73,25 @@ def server(tmp_path):
     srv.server_close()
 
 
+def urlopen(req):
+    """本機環境實測新連線約 3–10% 被重置（裸 http.server 也一樣），重試以免測試受網路干擾。"""
+    for k in range(5):
+        try:
+            return urllib.request.urlopen(req, timeout=5)
+        except ConnectionResetError:
+            if k == 4:
+                raise
+
+
 def get(url):
-    with urllib.request.urlopen(url, timeout=5) as r:
+    with urlopen(url) as r:
         return r.status, r.read()
 
 
 def post(url, obj):
     req = urllib.request.Request(url, json.dumps(obj).encode(), {"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=5) as r:
+        with urlopen(req) as r:
             return r.status, json.loads(r.read())
     except urllib.error.HTTPError as e:
         return e.code, json.loads(e.read())
@@ -110,9 +120,46 @@ def test_http_review_roundtrip(server):
     assert post(base + "/api/review", {"clip_id": "nope", "verdict": "ok"})[0] == 400
     lines = (paths.reports_dir / "listening" / "review.jsonl").read_text(encoding="utf-8").splitlines()
     entry = json.loads(lines[-1])
-    assert len(lines) == 1 and entry["note"] == "其實是尖叫" and entry["category"] == "neutral/T1"
+    # 連線重置重試時可能重送：只要求所有紀錄都是這一筆合法標記，非法請求不得寫入
+    assert {(json.loads(x)["clip_id"], json.loads(x)["verdict"]) for x in lines} == {("v001_000000", "bad")}
+    assert entry["note"] == "其實是尖叫" and entry["category"] == "neutral/T1"
     assert json.loads(get(base + "/api/meta")[1])["stats"]["neutral/T1"]["bad"] == 1
     clips = json.loads(get(base + "/api/clips?category=neutral/T1&n=100&unreviewed=1")[1])
     assert "v001_000000" not in {c["clip_id"] for c in clips}
     assert post(base + "/api/review", {"clip_id": "v001_000000", "verdict": None})[0] == 200
     assert json.loads(get(base + "/api/meta")[1])["stats"]["neutral/T1"]["bad"] == 0
+
+
+@pytest.mark.parametrize("header, expected", [
+    (None, None), ("bytes=0-", (0, 99)), ("bytes=10-19", (10, 19)), ("bytes=90-200", (90, 99)),
+    ("bytes=-30", (70, 99)), ("bytes=100-", False), ("bytes=5-2", False), ("bytes=-", False), ("items=0-1", False),
+])
+def test_parse_range(header, expected):
+    assert ui.parse_range(header, 100) == expected
+
+
+def test_http_audio_range(server):
+    base, _ = server
+    req = urllib.request.Request(base + "/audio/v001_000000", headers={"Range": "bytes=2-5"})
+    with urlopen(req) as r:
+        assert r.status == 206 and r.read() == b"FFfa"
+        assert r.headers["Content-Range"] == "bytes 2-5/8" and r.headers["Accept-Ranges"] == "bytes"
+    req = urllib.request.Request(base + "/audio/v001_000000", headers={"Range": "bytes=50-"})
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urlopen(req)
+    assert e.value.code == 416
+
+
+def test_stale_reviews_ignored_after_rule_change(tmp_path):
+    """標記時是 rejected、現在規則改成 neutral/T1：舊標記不算進目前類別。"""
+    paths = Paths(root=tmp_path, input_dir=tmp_path, models_dir=tmp_path, cache_dir=tmp_path, output_dir=tmp_path / "output")
+    paths.metadata_dir.mkdir(parents=True)
+    (paths.metadata_dir / "master_metadata.jsonl").write_text("".join(json.dumps(r) + "\n" for r in RECS), encoding="utf-8")
+    review = paths.reports_dir / "listening" / "review.jsonl"
+    review.parent.mkdir(parents=True)
+    review.write_text(json.dumps({"clip_id": "v001_000000", "verdict": "bad", "category": "rejected"}) + "\n"
+                      + json.dumps({"clip_id": "v001_000001", "verdict": "ok", "category": "neutral/T1"}) + "\n",
+                      encoding="utf-8")
+    state = ui.State(paths)
+    assert set(state.reviews) == {"v001_000001"}
+    assert ui.summarize(state.records, state.reviews)["neutral/T1"] == {"total": 10, "ok": 1, "bad": 0}
