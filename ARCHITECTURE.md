@@ -23,6 +23,7 @@
 | 工具 | `scripts/download_models.py` | 權重下載到 `AI_models/` |
 | | `scripts/build_centroid.py` | S4a：基準聲紋候選與建立 |
 | | `scripts/bench.py` | 第二期參數調優 |
+| | `scripts/listen_ui.py` | 試聽抽查網頁（標準函式庫，只綁 127.0.0.1），標記寫 `output/reports/listening/review.jsonl` |
 
 依賴只往下：`main` → `core` → `utils`；`core` 之間不互相 import。GPU 套件（torch、onnxruntime、funasr、pyannote、qwen_asr）只在階段函式內延遲 import，所以 S6 與測試不會初始化 CUDA。
 

@@ -1,0 +1,298 @@
+"""H1 試聽抽查：本機網頁依類別／場次隨機抽句播放，標記 ✓／✗ 與備註。
+
+用法（repo 根目錄，不需 GPU）：
+  uv run python scripts/listen_ui.py [--config configs/config.yaml] [--port 8765]
+      → 瀏覽器開 http://127.0.0.1:8765/（只綁本機）
+資料來源：output/metadata/master_metadata.jsonl（啟動時讀入；S6 重跑後重開即可）。
+標記追加到 output/reports/listening/review.jsonl，同一片段以最後一筆為準；verdict 為 null 表示清除。
+只用標準函式庫。
+"""
+import argparse
+import json
+import random
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+from urllib.parse import parse_qs, unquote, urlparse
+
+import yaml
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from ttsizer.core.export_classify import CATEGORIES  # noqa: E402
+from ttsizer.utils.cache import read_jsonl  # noqa: E402
+from ttsizer.utils.paths import Paths  # noqa: E402
+
+VERDICTS = ("ok", "bad", None)
+
+
+def load_paths(config: str) -> Paths:
+    cfg_path = (ROOT / config).resolve()
+    cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
+    return Paths.from_config(cfg, cfg_path.parent.parent)
+
+
+def category_of(rec: Dict[str, Any]) -> str:
+    c = rec["classification"]
+    return f"{c['category']}/{c['tier']}" if c.get("tier") else c["category"]
+
+
+def load_reviews(path: Path) -> Dict[str, Dict[str, Any]]:
+    """同一 clip_id 以最後一筆為準；最後一筆 verdict 為 null 視為未標記。"""
+    latest: Dict[str, Dict[str, Any]] = {}
+    if path.exists():
+        for r in read_jsonl(path):
+            latest[r["clip_id"]] = r
+    return {k: v for k, v in latest.items() if v.get("verdict") is not None}
+
+
+def sample(records: List[Dict[str, Any]], reviews: Dict[str, Dict[str, Any]], category: str = "", vod: str = "",
+           n: int = 20, seed: int = 0, unreviewed_only: bool = False) -> List[Dict[str, Any]]:
+    pool = [r for r in records if (not category or category_of(r) == category) and (not vod or r["vod_id"] == vod)
+            and not (unreviewed_only and r["clip_id"] in reviews)]
+    picked = random.Random(seed).sample(pool, min(n, len(pool)))
+    return sorted(picked, key=lambda r: r["clip_id"])
+
+
+def summarize(records: List[Dict[str, Any]], reviews: Dict[str, Dict[str, Any]]) -> Dict[str, Dict[str, int]]:
+    """依目前分類統計；標記時的類別與目前不同（規則改過）也照目前類別算。"""
+    out = {c: {"total": 0, "ok": 0, "bad": 0} for c in CATEGORIES}
+    for r in records:
+        s = out.setdefault(category_of(r), {"total": 0, "ok": 0, "bad": 0})
+        s["total"] += 1
+        v = reviews.get(r["clip_id"], {}).get("verdict")
+        if v:
+            s[v] += 1
+    return out
+
+
+def row(rec: Dict[str, Any], review: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    ev, ac, asr = rec["audio_events"], rec["acoustic"], rec.get("asr") or {}
+    return {
+        "clip_id": rec["clip_id"], "vod_id": rec["vod_id"], "category": category_of(rec),
+        "reason": rec["classification"]["reason"], "duration": rec["duration"], "spk": rec["speaker"]["cos_sim"],
+        "speech": ev["speech"], "singing": ev["singing"], "music": ev["music"], "screaming": ev["screaming"],
+        "shout": ev["shout"], "laughter": ev["laughter"], "clipping": ac["clipping_ratio"], "rms_db": ac["rms_db"],
+        "cps": asr.get("cps"), "text": asr.get("text", ""),
+        "verdict": (review or {}).get("verdict"), "note": (review or {}).get("note", ""),
+    }
+
+
+class State:
+    def __init__(self, paths: Paths):
+        self.paths = paths
+        self.records = read_jsonl(paths.metadata_dir / "master_metadata.jsonl")
+        self.by_id = {r["clip_id"]: r for r in self.records}
+        self.review_path = paths.reports_dir / "listening" / "review.jsonl"
+        self.reviews = load_reviews(self.review_path)
+        self.lock = threading.Lock()
+
+    def add_review(self, clip_id: str, verdict: Optional[str], note: str) -> Dict[str, Any]:
+        rec = self.by_id[clip_id]
+        entry = {"clip_id": clip_id, "verdict": verdict, "note": note, "category": category_of(rec),
+                 "reason": rec["classification"]["reason"], "rules_version": rec["classification"]["rules_version"],
+                 "ts": time.strftime("%Y-%m-%dT%H:%M:%S")}
+        with self.lock:
+            self.review_path.parent.mkdir(parents=True, exist_ok=True)
+            with self.review_path.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+            if verdict is None:
+                self.reviews.pop(clip_id, None)
+            else:
+                self.reviews[clip_id] = entry
+        return entry
+
+
+def make_handler(state: State):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):  # 不洗版
+            pass
+
+        def send(self, code: int, body: bytes, ctype: str) -> None:
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def send_json(self, obj: Any, code: int = 200) -> None:
+            self.send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+
+        def do_GET(self):
+            url = urlparse(self.path)
+            q = {k: v[0] for k, v in parse_qs(url.query).items()}
+            if url.path == "/":
+                return self.send(200, PAGE.encode("utf-8"), "text/html; charset=utf-8")
+            if url.path == "/api/meta":
+                vods = sorted({r["vod_id"] for r in state.records})
+                return self.send_json({"categories": CATEGORIES, "vods": vods,
+                                       "stats": summarize(state.records, state.reviews)})
+            if url.path == "/api/clips":
+                try:
+                    n, seed = int(q.get("n", 20)), int(q.get("seed", 0))
+                except ValueError:
+                    return self.send_json({"error": "n／seed 必須是整數"}, 400)
+                picked = sample(state.records, state.reviews, q.get("category", ""), q.get("vod", ""), n, seed,
+                                q.get("unreviewed") == "1")
+                return self.send_json([row(r, state.reviews.get(r["clip_id"])) for r in picked])
+            if url.path.startswith("/audio/"):
+                rec = state.by_id.get(unquote(url.path[len("/audio/"):]))
+                if rec is None:
+                    return self.send_json({"error": "找不到片段"}, 404)
+                audio = state.paths.root / rec["audio_path"]
+                if not audio.exists():
+                    return self.send_json({"error": f"切片不存在：{rec['audio_path']}"}, 404)
+                return self.send(200, audio.read_bytes(), "audio/wav")
+            return self.send_json({"error": "not found"}, 404)
+
+        def do_POST(self):
+            if urlparse(self.path).path != "/api/review":
+                return self.send_json({"error": "not found"}, 404)
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+            except json.JSONDecodeError:
+                return self.send_json({"error": "JSON 格式錯誤"}, 400)
+            clip_id, verdict, note = body.get("clip_id"), body.get("verdict"), str(body.get("note") or "")
+            if clip_id not in state.by_id or verdict not in VERDICTS:
+                return self.send_json({"error": "clip_id 或 verdict 不合法（ok／bad／null）"}, 400)
+            return self.send_json(state.add_review(clip_id, verdict, note))
+
+    return Handler
+
+
+def make_server(paths: Paths, port: int) -> ThreadingHTTPServer:
+    return ThreadingHTTPServer(("127.0.0.1", port), make_handler(State(paths)))
+
+
+PAGE = r"""<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TTSizer 試聽抽查</title>
+<style>
+:root{--bg:#fafafa;--fg:#222;--card:#fff;--line:#ddd;--muted:#777;--ok:#2e7d32;--bad:#c62828}
+@media (prefers-color-scheme:dark){:root{--bg:#1b1b1b;--fg:#e6e6e6;--card:#262626;--line:#3a3a3a;--muted:#999}}
+body{margin:0;padding:16px;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,"Noto Sans TC",sans-serif}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+select,input,button{font:inherit;padding:4px 8px}
+table{border-collapse:collapse;margin-bottom:12px}td,th{border:1px solid var(--line);padding:2px 8px;text-align:right}
+th:first-child,td:first-child{text-align:left}
+.card{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 12px;margin-bottom:8px}
+.card.cur{outline:2px solid #1976d2}.card.ok{border-left:6px solid var(--ok)}.card.bad{border-left:6px solid var(--bad)}
+.head{display:flex;gap:12px;flex-wrap:wrap;align-items:baseline}.id{font-weight:600}.muted{color:var(--muted);font-size:12px}
+.text{font-size:16px;margin:4px 0}audio{width:100%;max-width:520px;height:32px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.note{flex:1;min-width:160px}
+button.ok.on{background:var(--ok);color:#fff}button.bad.on{background:var(--bad);color:#fff}
+</style></head><body>
+<div class="bar">
+  <label>類別 <select id="cat"><option value="">全部</option></select></label>
+  <label>場次 <select id="vod"><option value="">全部</option></select></label>
+  <label>句數 <input id="n" type="number" value="20" min="1" max="500" style="width:70px"></label>
+  <label><input id="unrev" type="checkbox" checked> 只抽未標記</label>
+  <label><input id="auto" type="checkbox" checked> 標記後自動播下一句</label>
+  <button id="go">重新抽樣</button>
+  <span class="muted">快捷鍵：Space 播放／暫停、1 ✓、2 ✗、↑↓ 切換</span>
+</div>
+<table id="stats"></table>
+<div id="list"></div>
+<script>
+const $ = s => document.querySelector(s);
+let seed = Date.now() % 100000, items = [], cur = 0;
+const f3 = x => x == null ? "-" : Number(x).toFixed(3);
+async function meta(){
+  const m = await (await fetch("/api/meta")).json();
+  if ($("#cat").options.length === 1){
+    m.categories.forEach(c => $("#cat").add(new Option(c, c)));
+    m.vods.forEach(v => $("#vod").add(new Option(v, v)));
+  }
+  let h = "<tr><th>類別</th><th>總數</th><th>已聽</th><th>✓</th><th>✗</th><th>✗ 比例</th></tr>";
+  for (const [c, s] of Object.entries(m.stats)){
+    const done = s.ok + s.bad;
+    h += `<tr><td>${c}</td><td>${s.total}</td><td>${done}</td><td>${s.ok}</td><td>${s.bad}</td><td>${done ? (100*s.bad/done).toFixed(0)+"%" : "-"}</td></tr>`;
+  }
+  $("#stats").innerHTML = h;
+}
+function esc(s){ return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+async function load(){
+  seed += 1;
+  const p = new URLSearchParams({category: $("#cat").value, vod: $("#vod").value, n: $("#n").value, seed,
+                                 unreviewed: $("#unrev").checked ? "1" : "0"});
+  items = await (await fetch("/api/clips?" + p)).json();
+  $("#list").innerHTML = items.length ? items.map((r, i) => `
+    <div class="card ${r.verdict || ""}" id="c${i}">
+      <div class="head"><span class="id">${r.clip_id}</span><span>${r.category}</span>
+        <span class="muted">reason ${r.reason}｜${r.duration.toFixed(2)} 秒｜spk ${f3(r.spk)}｜speech ${f3(r.speech)}｜sing ${f3(r.singing)}｜music ${f3(r.music)}｜scream ${f3(r.screaming)}｜shout ${f3(r.shout)}｜laugh ${f3(r.laughter)}｜clip ${f3(r.clipping)}｜rms ${r.rms_db} dB｜cps ${r.cps ?? "-"}</span></div>
+      <div class="text">${esc(r.text) || '<span class="muted">（無轉錄）</span>'}</div>
+      <div class="row"><audio controls preload="none" src="/audio/${r.clip_id}"></audio>
+        <button class="ok ${r.verdict === "ok" ? "on" : ""}" data-v="ok">✓ 正確</button>
+        <button class="bad ${r.verdict === "bad" ? "on" : ""}" data-v="bad">✗ 錯誤</button>
+        <button data-v="">清除</button>
+        <input class="note" placeholder="備註（選填，例如：其實是尖叫／別人的聲音）" value="${esc(r.note)}"></div>
+    </div>`).join("") : '<p class="muted">沒有符合條件的片段</p>';
+  items.forEach((r, i) => {
+    const card = $("#c" + i);
+    card.querySelectorAll("button").forEach(b => b.onclick = () => mark(i, b.dataset.v || null));
+    card.querySelector(".note").onchange = () => r.verdict && mark(i, r.verdict, false);
+    card.querySelector("audio").onplay = () => { pauseOthers(i); select(i); };
+  });
+  select(0);
+  meta();
+}
+function pauseOthers(i){ document.querySelectorAll("audio").forEach((a, j) => { if (j !== i) a.pause(); }); }
+function select(i){
+  if (!items.length) return;
+  cur = Math.max(0, Math.min(items.length - 1, i));
+  document.querySelectorAll(".card").forEach((c, j) => c.classList.toggle("cur", j === cur));
+}
+async function mark(i, v, advance = true){
+  const card = $("#c" + i), note = card.querySelector(".note").value;
+  const res = await fetch("/api/review", {method: "POST", headers: {"Content-Type": "application/json"},
+                          body: JSON.stringify({clip_id: items[i].clip_id, verdict: v, note})});
+  if (!res.ok){ alert((await res.json()).error); return; }
+  items[i].verdict = v;
+  card.classList.remove("ok", "bad"); if (v) card.classList.add(v);
+  card.querySelector("button.ok").classList.toggle("on", v === "ok");
+  card.querySelector("button.bad").classList.toggle("on", v === "bad");
+  meta();
+  if (advance && v && i + 1 < items.length){
+    select(i + 1); $("#c" + cur).scrollIntoView({block: "center"});
+    if ($("#auto").checked) $("#c" + cur).querySelector("audio").play();
+  }
+}
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || !items.length) return;
+  const a = $("#c" + cur).querySelector("audio");
+  if (e.key === " "){ e.preventDefault(); a.paused ? a.play() : a.pause(); }
+  else if (e.key === "1") mark(cur, "ok");
+  else if (e.key === "2") mark(cur, "bad");
+  else if (e.key === "ArrowDown" || e.key === "ArrowUp"){
+    e.preventDefault(); a.pause(); select(cur + (e.key === "ArrowDown" ? 1 : -1));
+    $("#c" + cur).scrollIntoView({block: "center"});
+  }
+});
+$("#go").onclick = load;
+meta().then(load);
+</script></body></html>
+"""
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--config", default="configs/config.yaml")
+    parser.add_argument("--port", type=int, default=8765)
+    args = parser.parse_args()
+    server = make_server(load_paths(args.config), args.port)
+    print(f"試聽頁面：http://127.0.0.1:{server.server_address[1]}/（Ctrl+C 結束）")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

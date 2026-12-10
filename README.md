@@ -54,6 +54,9 @@ uv run python scripts/build_centroid.py build --version c1
 
 # 3. S5–S6
 uv run python -m ttsizer.main --config configs/config.yaml    # start_stage: "asr"
+
+# 4. 試聽抽查（瀏覽器開 http://127.0.0.1:8765/，標記存 output/reports/listening/review.jsonl）
+uv run python scripts/listen_ui.py
 ```
 
 ## 目錄
